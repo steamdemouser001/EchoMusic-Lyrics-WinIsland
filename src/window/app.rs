@@ -126,6 +126,11 @@ pub struct App {
     drag_has_moved: bool,
     last_frame_time: Instant,
     last_render_time: Instant,
+    /// 状态更新是否请求了重绘；由 `about_to_wait` 按帧预算统一提交，
+    /// 避免连续 `request_redraw` 绕过 `ControlFlow::WaitUntil` 导致空转
+    redraw_requested: bool,
+    /// 下一次允许触发重绘的时刻（帧预算限速）
+    next_frame_at: Instant,
     dynamic_heartbeat_at: Instant,
     last_mon_size: (u32, u32),
     last_mon_pos: (i32, i32),
@@ -212,6 +217,8 @@ impl Default for App {
             drag_has_moved: false,
             last_frame_time: Instant::now(),
             last_render_time: Instant::now(),
+            redraw_requested: false,
+            next_frame_at: Instant::now(),
             dynamic_heartbeat_at: Instant::now(),
             last_mon_size: (0, 0),
             last_mon_pos: (0, 0),
@@ -1591,7 +1598,6 @@ impl App {
     /// 进度条拖动、隐藏拖拽、展开/收起点击判定与隐藏弹簧推进。
     fn update_pointer_interactions(
         &mut self,
-        window: &Window,
         pointer: &PointerContext,
         media: &MediaInfo,
         music_active: bool,
@@ -1619,12 +1625,12 @@ impl App {
             };
             let seek_ms = (ratio as f64 * self.seeking_duration_ms as f64) as u64;
             self.seeking_preview_ms = seek_ms;
-            window.request_redraw();
+            self.redraw_requested = true;
         } else if self.seeking_progress {
             self.seeking_progress = false;
             if self.seeking_duration_ms > 0 {
                 self.media.request_seek(self.seeking_preview_ms);
-                window.request_redraw();
+                self.redraw_requested = true;
             }
         }
 
@@ -1671,7 +1677,7 @@ impl App {
                 new_val = new_val.clamp(0.0, 1.0);
                 self.spring_hide.value = new_val;
                 self.spring_hide.velocity = 0.0;
-                window.request_redraw();
+                self.redraw_requested = true;
             }
         } else {
             let hide_target = if self.is_hidden() { 1.0 } else { 0.0 };
@@ -1687,7 +1693,7 @@ impl App {
         if self.spring_hide.velocity.abs() > 0.001
             || (self.spring_hide.value > 0.0 && self.spring_hide.value < 1.0)
         {
-            window.request_redraw();
+            self.redraw_requested = true;
         }
 
         if self.expanded
@@ -1696,7 +1702,7 @@ impl App {
         {
             self.expanded = false;
             self.widget_view = false;
-            window.request_redraw();
+            self.redraw_requested = true;
         }
 
         if !self.expanded
@@ -1719,7 +1725,7 @@ impl App {
     }
 
     /// 当前歌词行与过渡进度的推进。
-    fn update_lyrics_state(&mut self, window: &Window, media: &MediaInfo, music_active: bool) {
+    fn update_lyrics_state(&mut self, media: &MediaInfo, music_active: bool) {
         let is_paused = music_active && !media.is_playing;
         let current_lyric_opt = if self.config.show_lyrics && !is_paused {
             if self.config.lyrics_filter_scope.filters_desktop() {
@@ -1782,14 +1788,13 @@ impl App {
         }
 
         if self.update_lyric_transition() {
-            window.request_redraw();
+            self.redraw_requested = true;
         }
     }
 
     /// 目标尺寸计算、弹簧推进与各重绘源的触发。
     fn update_springs_and_redraws(
         &mut self,
-        window: &Window,
         media: &MediaInfo,
         music_active: bool,
         dt: f32,
@@ -1802,7 +1807,6 @@ impl App {
             self.spring_w.value
         } else {
             self.compute_lyric_target_width(
-                window,
                 music_active,
                 is_paused,
                 lyric_character_data.as_ref(),
@@ -1837,7 +1841,7 @@ impl App {
             || self.spring_r.velocity.abs() > 0.001
             || self.spring_view.velocity.abs() > 0.001
         {
-            window.request_redraw();
+            self.redraw_requested = true;
         }
 
         // dynamic 样式的封面背景动画（旋转/漂移）基于绝对时间推进，暂停收起时
@@ -1850,18 +1854,17 @@ impl App {
             && self.dynamic_heartbeat_at.elapsed() >= Duration::from_secs(1)
         {
             self.dynamic_heartbeat_at = Instant::now();
-            window.request_redraw();
+            self.redraw_requested = true;
         }
         // 音量提示显示/淡出期间持续重绘，暂停或无音乐时帧循环停止，
         // 不加重绘源提示会冻结在半透明
         if self.volume_hint_until.is_some() {
-            window.request_redraw();
+            self.redraw_requested = true;
         }
     }
 
     fn compute_lyric_target_width(
         &mut self,
-        window: &Window,
         music_active: bool,
         is_paused: bool,
         lyric_character_data: Option<&MiniLyricCharacterData<'_>>,
@@ -1920,7 +1923,7 @@ impl App {
                                     overflow,
                                 );
                                 if !is_paused {
-                                    window.request_redraw();
+                                    self.redraw_requested = true;
                                 }
                             } else if !is_paused && loop_scroll {
                                 // 无逐字数据或逐字已唱完：从当前偏移继续循环，
@@ -1935,7 +1938,7 @@ impl App {
                                         self.lyric_scroll_offset = 0.001;
                                     }
                                 }
-                                window.request_redraw();
+                                self.redraw_requested = true;
                             } else if !is_paused && self.lyric_scroll_offset < overflow {
                                 if self.lyric_scroll_pause > 0.0 {
                                     self.lyric_scroll_pause -= dt / 60.0;
@@ -1945,7 +1948,7 @@ impl App {
                                         self.lyric_scroll_offset = overflow;
                                     }
                                 }
-                                window.request_redraw();
+                                self.redraw_requested = true;
                             } else if is_paused {
                                 self.lyric_scroll_offset = 0.0;
                             }
@@ -1988,9 +1991,7 @@ impl ApplicationHandler for App {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
         // 捕获回调或权限回调唤醒主线程重绘
         crate::gpu::take_wake_pending();
-        if let Some(win) = &self.window {
-            win.request_redraw();
-        }
+        self.redraw_requested = true;
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -2430,12 +2431,10 @@ impl ApplicationHandler for App {
                         };
                         if let Some(error) = gpu_error {
                             self.fail_gpu_island(&error);
-                            if let Some(win) = &self.window {
-                                win.request_redraw();
-                            }
+                            self.redraw_requested = true;
                         }
-                        if widget_animating && let Some(win) = &self.window {
-                            win.request_redraw();
+                        if widget_animating {
+                            self.redraw_requested = true;
                         }
                     }
                 }
@@ -2461,7 +2460,7 @@ impl ApplicationHandler for App {
             None => return,
         };
         if self.update_lyric_transition() {
-            window.request_redraw();
+            self.redraw_requested = true;
         }
         // 置顶强制在动画期每帧执行，静止期降频，避免空闲时每帧 SetWindowPos
         let animating = self.is_animating();
@@ -2473,7 +2472,6 @@ impl ApplicationHandler for App {
             self.topmost_at = Some(Instant::now());
             Self::enforce_topmost(&window, self.win_x, self.win_y, self.os_w, self.os_h);
         }
-        let frame_start = Instant::now();
         self.handle_tray_events(&window, event_loop);
         self.reload_config_if_changed(&window);
 
@@ -2483,6 +2481,7 @@ impl ApplicationHandler for App {
         self.last_frame_time = Instant::now();
 
         if !self.visible {
+            self.redraw_requested = false;
             self.refresh_capture_border();
             event_loop
                 .set_control_flow(ControlFlow::WaitUntil(Instant::now() + HIDDEN_FRAME_BUDGET));
@@ -2602,7 +2601,7 @@ impl ApplicationHandler for App {
                         crate::ui::expanded::music_view::clear_cover_cache();
                     }
                     crate::utils::backdrop::clear_dynamic_bg_cache();
-                    window.request_redraw();
+                    self.redraw_requested = true;
                 }
             } else if thumbnail_changed {
                 self.last_media_thumbnail_hash = media.thumbnail_hash;
@@ -2612,28 +2611,36 @@ impl ApplicationHandler for App {
                     crate::ui::expanded::music_view::clear_cover_cache();
                 }
                 crate::utils::backdrop::clear_dynamic_bg_cache();
-                window.request_redraw();
+                self.redraw_requested = true;
             }
         }
 
         self.update_idle_and_hover_state(&pointer, &media, music_active);
 
-        self.update_pointer_interactions(&window, &pointer, &media, music_active, dt);
+        self.update_pointer_interactions(&pointer, &media, music_active, dt);
 
         self.frame_count += 1;
 
-        self.update_lyrics_state(&window, &media, music_active);
+        self.update_lyrics_state(&media, music_active);
 
-        self.update_springs_and_redraws(&window, &media, music_active, dt);
+        self.update_springs_and_redraws(&media, music_active, dt);
 
-        let elapsed = frame_start.elapsed();
+        // 帧预算统一在这里落实：不再每轮直接 request_redraw。待处理的重绘消息会
+        // 立即唤醒事件循环，使 WaitUntil 截止时间形同虚设并导致自激空转；这里只在
+        // 到达帧间隔时投递一次重绘，未到间隔则用 WaitUntil 睡到下一帧时刻。
         let budget = self.frame_budget();
-        let deadline = if elapsed < budget {
-            Instant::now() + (budget - elapsed)
+        let now = Instant::now();
+        if self.redraw_requested && now >= self.next_frame_at {
+            self.redraw_requested = false;
+            self.next_frame_at = now + budget;
+            window.request_redraw();
+        }
+        let wait_until = if self.redraw_requested {
+            self.next_frame_at.max(now)
         } else {
-            Instant::now()
+            now + budget
         };
-        event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+        event_loop.set_control_flow(ControlFlow::WaitUntil(wait_until));
     }
 }
 
