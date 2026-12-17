@@ -68,6 +68,7 @@ hide_delay=Hide Delay (s)
 hover_to_hide=Hover to Hide
 hover_to_hide_distance=Hide Distance (px)
 hover_to_hide_delay=Hover Hide Delay (s)
+hover_to_hide_enter_delay=Wait Before Hover Hide (s)
 spectrum_wheel_volume=Spectrum Wheel Volume
 non_expanded_wheel_volume=Collapsed Area Wheel Volume
 volume_wheel_hint=Volume Change Indicator

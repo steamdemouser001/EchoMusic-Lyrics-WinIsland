@@ -32,6 +32,7 @@ export interface AppConfig {
   hover_to_hide: boolean
   hover_to_hide_distance: number
   hover_to_hide_delay: number
+  hover_to_hide_enter_delay: number
   spectrum_wheel_volume: boolean
   non_expanded_wheel_volume: boolean
   volume_wheel_hint: boolean

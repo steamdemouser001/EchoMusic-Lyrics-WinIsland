@@ -202,6 +202,8 @@ pub struct AppConfig {
     pub hover_to_hide_distance: f32,
     #[serde(default = "default_hover_to_hide_delay")]
     pub hover_to_hide_delay: f32,
+    #[serde(default = "default_hover_to_hide_enter_delay")]
+    pub hover_to_hide_enter_delay: f32,
     #[serde(default = "default_spectrum_wheel_volume")]
     pub spectrum_wheel_volume: bool,
     #[serde(default = "default_non_expanded_wheel_volume")]
@@ -332,6 +334,10 @@ fn default_hover_to_hide_distance() -> f32 {
 
 fn default_hover_to_hide_delay() -> f32 {
     0.5
+}
+
+fn default_hover_to_hide_enter_delay() -> f32 {
+    0.0
 }
 
 fn default_spectrum_wheel_volume() -> bool {
@@ -521,6 +527,11 @@ impl AppConfig {
             0.1,
         )
         .clamp(0.2, 3.0);
+        self.hover_to_hide_enter_delay = round_to(
+            finite_or(self.hover_to_hide_enter_delay, default.hover_to_hide_enter_delay),
+            0.1,
+        )
+        .clamp(0.0, 3.0);
         self.update_check_interval =
             finite_or(self.update_check_interval, default.update_check_interval).clamp(1.0, 24.0);
         self.lyrics_delay =
@@ -608,6 +619,7 @@ impl Default for AppConfig {
             hover_to_hide: false,
             hover_to_hide_distance: 80.0,
             hover_to_hide_delay: 0.5,
+            hover_to_hide_enter_delay: 0.0,
             spectrum_wheel_volume: true,
             non_expanded_wheel_volume: false,
             volume_wheel_hint: true,
@@ -680,6 +692,25 @@ motion_blur = true
                 assert_eq!(restored, config);
                 assert_eq!(restored.normalized(), config);
             }
+        }
+    }
+
+    #[test]
+    fn hover_to_hide_enter_delay_is_normalized() {
+        for (input, expected) in [
+            (0.0, 0.0),
+            (0.24, 0.2),
+            (0.26, 0.3),
+            (-1.0, 0.0),
+            (9.0, 3.0),
+            (f32::NAN, 0.0),
+        ] {
+            let config = AppConfig {
+                hover_to_hide_enter_delay: input,
+                ..AppConfig::default()
+            }
+            .normalized();
+            assert_eq!(config.hover_to_hide_enter_delay, expected);
         }
     }
 

@@ -68,6 +68,7 @@ hide_delay=隐藏延迟 (s)
 hover_to_hide=鼠标靠近隐藏
 hover_to_hide_distance=隐藏距离 (px)
 hover_to_hide_delay=隐藏缓冲时间(s)
+hover_to_hide_enter_delay=隐藏前等待时间(s)
 spectrum_wheel_volume=频谱滚轮调节音量
 non_expanded_wheel_volume=非展开区域滚轮调节音量
 volume_wheel_hint=调节音量时提示

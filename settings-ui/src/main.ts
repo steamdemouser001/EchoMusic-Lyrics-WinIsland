@@ -52,6 +52,7 @@ const numberSpecs: Record<string, NumberSpec> = {
   auto_hide_delay: { min: 1, max: 60, step: 1, precision: 0 },
   hover_to_hide_distance: { min: 50, max: 300, step: 10, precision: 0 },
   hover_to_hide_delay: { min: 0.2, max: 3, step: 0.1, precision: 1 },
+  hover_to_hide_enter_delay: { min: 0, max: 3, step: 0.1, precision: 1 },
   update_check_interval: { min: 1, max: 24, step: 1, precision: 0 },
   lyrics_delay: { min: -10, max: 10, step: 0.1, precision: 1 },
   lyrics_scroll_max_width: { min: 100, max: 500, step: 10, precision: 0 },
@@ -576,6 +577,7 @@ function generalBehavior(): string {
   rows.push(switchRow(tr("hover_to_hide"), "hover_to_hide"));
   if (config.hover_to_hide) {
     rows.push(numberRow(tr("hover_to_hide_distance"), "hover_to_hide_distance"));
+    rows.push(numberRow(tr("hover_to_hide_enter_delay"), "hover_to_hide_enter_delay"));
     rows.push(numberRow(tr("hover_to_hide_delay"), "hover_to_hide_delay"));
   }
   rows.push(switchRow(tr("spectrum_wheel_volume"), "spectrum_wheel_volume"));

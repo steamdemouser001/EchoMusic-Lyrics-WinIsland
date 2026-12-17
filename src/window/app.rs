@@ -144,6 +144,7 @@ pub struct App {
     touch_id: Option<u64>,
     touch_pos: PhysicalPosition<f64>,
     hover_to_hide_enter_at: Option<Instant>,
+    hover_hide_wait_at: Option<Instant>,
     last_volume_wheel_at: Option<Instant>,
     pending_volume: Option<f32>,
     volume_hint_until: Option<Instant>,
@@ -229,6 +230,7 @@ impl Default for App {
             touch_id: None,
             touch_pos: PhysicalPosition::new(0.0, 0.0),
             hover_to_hide_enter_at: None,
+            hover_hide_wait_at: None,
             last_volume_wheel_at: None,
             pending_volume: None,
             volume_hint_until: None,
@@ -1083,6 +1085,7 @@ impl App {
                 self.drag_start_py = rel_y + self.win_y;
                 self.drag_start_hide_val = self.spring_hide.value;
                 self.drag_has_moved = false;
+                self.hover_hide_wait_at = None;
             }
         }
     }
@@ -1103,6 +1106,7 @@ impl App {
                     self.hover_hidden = false;
                     self.manually_hidden = false;
                     self.hover_to_hide_enter_at = None;
+                    self.hover_hide_wait_at = None;
                     self.spring_hide.velocity = -0.45;
                     self.idle_timer = Instant::now();
                 } else {
@@ -1113,11 +1117,13 @@ impl App {
                 self.auto_hidden = false;
                 self.hover_hidden = false;
                 self.hover_to_hide_enter_at = None;
+                self.hover_hide_wait_at = None;
             } else {
                 self.manually_hidden = false;
                 self.auto_hidden = false;
                 self.hover_hidden = false;
                 self.hover_to_hide_enter_at = None;
+                self.hover_hide_wait_at = None;
             }
         }
     }
@@ -1137,6 +1143,7 @@ impl App {
                     tray.update_item_text(self.visible);
                     if !self.visible {
                         // 主岛隐藏时同步收起毛玻璃背板，避免伴随窗口留在屏幕上
+                        self.hover_hide_wait_at = None;
                         self.update_host_backdrop(None, 0.0);
                     }
                 }
@@ -1533,8 +1540,29 @@ impl App {
         if hover_to_hide_available && !self.auto_hidden {
             if !self.hover_hidden {
                 if cursor_in_hover_inner {
-                    self.hover_hidden = true;
-                    self.hover_to_hide_enter_at = None;
+                    let raw_enter_delay = self.config.hover_to_hide_enter_delay;
+                    let enter_delay = if raw_enter_delay.is_finite() {
+                        raw_enter_delay.clamp(0.0, 3.0) as f64
+                    } else {
+                        0.0
+                    };
+                    if enter_delay <= 0.0 {
+                        self.hover_hidden = true;
+                        self.hover_to_hide_enter_at = None;
+                        self.hover_hide_wait_at = None;
+                    } else {
+                        match self.hover_hide_wait_at {
+                            None => self.hover_hide_wait_at = Some(Instant::now()),
+                            Some(t) if t.elapsed() >= Duration::from_secs_f64(enter_delay) => {
+                                self.hover_hidden = true;
+                                self.hover_to_hide_enter_at = None;
+                                self.hover_hide_wait_at = None;
+                            }
+                            _ => {}
+                        }
+                    }
+                } else {
+                    self.hover_hide_wait_at = None;
                 }
             } else if !cursor_in_hover_outer {
                 match self.hover_to_hide_enter_at {
@@ -1556,6 +1584,7 @@ impl App {
         } else {
             self.hover_hidden = false;
             self.hover_to_hide_enter_at = None;
+            self.hover_hide_wait_at = None;
         }
     }
 
@@ -2494,8 +2523,10 @@ impl ApplicationHandler for App {
                 self.spring_w.value as f64,
                 hidden_handle_h,
             );
-        let hover_to_hide_available =
-            self.config.hover_to_hide && !self.expanded && !self.manually_hidden;
+        let hover_to_hide_available = self.config.hover_to_hide
+            && !self.expanded
+            && !self.manually_hidden
+            && !self.is_dragging;
         let (cursor_in_hover_inner, cursor_in_hover_outer) = if hover_to_hide_available {
             let d = self.config.hover_to_hide_distance as f64;
             let buffer = d * 0.5;
