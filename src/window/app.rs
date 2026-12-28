@@ -693,6 +693,8 @@ impl App {
         self.pending_volume = Some(next_volume);
         self.media.request_set_volume(next_volume);
         self.idle_timer = now;
+        // 滚轮调音量属于主动交互，重置悬停隐藏的等待计时，避免操作过程中岛被隐藏
+        self.hover_hide_wait_at = None;
         // 非展开态滚轮调音量时提示，外部音量变化由 check_external_volume_hint 提示
         if !self.expanded && self.config.volume_wheel_hint {
             self.volume_hint_value = Some(next_volume);
